@@ -37,6 +37,7 @@ __all__ = [
     "register_collection",
     "register_filelike",
     "register_map",
+    "register_no_result",
     "register_source",
     "register_values",
     "result_arrow",
@@ -167,6 +168,11 @@ def register_source(con: _duckdb.DuckDBPyConnection, obj: object, name: str | No
 def register_collection(con: _duckdb.DuckDBPyConnection, result: Result) -> SourceHandle:
     """Keep the rows of a retained result under a name statements on this connection can read."""
     return con._register_collection(result)
+
+
+def register_no_result(con: _duckdb.DuckDBPyConnection) -> SourceHandle:
+    """The empty result of a statement that returns nothing, as a source, without running a statement."""
+    return con._register_no_result()
 
 
 def register_map(

@@ -128,7 +128,8 @@ def test_any_expression_is_a_value(con):
 
 def test_empty_template_is_the_empty_query(con):
     assert con.execute(t"") is con.execute("") is None
-    assert con.sql(t"") is con.sql("") is None
+    assert con.sql(t"").columns == con.sql("").columns == ["Success"]
+    assert con.sql(t"").fetchall() == con.sql("").fetchall() == []
 
 
 def test_template_without_interpolations(con):

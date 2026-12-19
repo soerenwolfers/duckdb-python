@@ -2701,7 +2701,7 @@ class DuckDBPyRelation:
         handle = _seam.register_collection(self._con, self._submit())
         return DuckDBPyRelation._make(self._con, Held(handle.name), alias=self.alias, handles=(handle,))
 
-    def query(self, virtual_table_name: str, sql_query: str) -> DuckDBPyRelation | None:
+    def query(self, virtual_table_name: str, sql_query: str) -> DuckDBPyRelation:
         """Run the given SQL query in sql_query on the view named virtual_table_name that refers to the relation object.
 
         The name is this query's own: it is a common table expression over the relation, and a catalog entry for the
@@ -3447,13 +3447,11 @@ def _held(
     )
 
 
-def _run_now(
-    con: _duckdb.DuckDBPyConnection, text: str, params: object, alias: str, kept: object
-) -> DuckDBPyRelation | None:
+def _run_now(con: _duckdb.DuckDBPyConnection, text: str, params: object, alias: str, kept: object) -> DuckDBPyRelation:
     """Run a statement at the call and keep what it returned.
 
     A statement that returns no rows leaves the rows of the latest statement before it that did, as a script does;
-    with neither there is no relation.
+    with neither the relation is empty.
     """
     given = _has_values(params)
     # The statement runs, and fails as execution fails whatever ran before it. What it returns is the
@@ -3462,14 +3460,13 @@ def _run_now(
     # not know it until the group has run.
     result = _seam.submit(con, text, params if given else None)  # type: ignore[arg-type]
     return_type = result.return_type
-    returns_rows = kept is None or return_type == "query_result"
     earlier = _held(con, kept, alias) if kept is not None else None
     if not result.description:
         if given:
             message = "Parameters were given, but the last statement of the query takes none"
             raise _error(_duckdb.InvalidInputException, message)
-        return earlier
-    if not returns_rows:
+        return earlier if earlier is not None else sql(con, "", alias)
+    if earlier is not None and return_type != "query_result":
         result.drain()
         return earlier
     return _held(con, result, alias, return_type)
@@ -3481,7 +3478,7 @@ def sql(
     alias: str = "",
     params: object = None,
     handles: tuple[_seam.SourceHandle, ...] = (),
-) -> DuckDBPyRelation | None:
+) -> DuckDBPyRelation:
     """A relation over the last statement of a query; the statements before it run now.
 
     The last statement is lazy when it parses as a SELECT and the binder describes it; any other statement runs now
@@ -3504,7 +3501,13 @@ def sql(
         if given:
             message = "Parameters were given, but the last statement of the query takes none"
             raise _error(_duckdb.InvalidInputException, message)
-        return _held(con, kept, alias) if kept is not None else None
+        if kept is not None:
+            return _held(con, kept, alias)
+        handle = _seam.register_no_result(con)
+        schema = (["Success"], [_api().sqltypes.BOOLEAN])
+        return DuckDBPyRelation._make(
+            con, Held(handle.name), alias=alias or _unnamed(), handles=(handle,), schema=schema, return_type="nothing"
+        )
     text = _strip_semicolons(text)
     if kind == "SELECT":
         markers = _markers(text)
@@ -4371,7 +4374,8 @@ def from_arrow(con: _duckdb.DuckDBPyConnection, arrow_object: object) -> DuckDBP
 _SQL_DOC = (
     "Run a SQL query. A statement that only reads returns a relation that runs the query each time it is read, "
     "parameter values bound at every run. Any other statement runs once, now, and gives a relation over what it "
-    'returned. Statements before the last one run immediately. A template string, t"...", binds each of its '
+    "returned, which is empty when there is no result. Statements before the last one run immediately. "
+    'A template string, t"...", binds each of its '
     "values as a parameter and reads a field that holds a relation, a pandas DataFrame or Series, or an Arrow object "
     "as that table; {name:i} writes a name and {template:q} splices a template."
 )
@@ -4383,7 +4387,7 @@ def _connection(connection: _duckdb.DuckDBPyConnection | None) -> _duckdb.DuckDB
 
 def _connection_sql(
     self: _duckdb.DuckDBPyConnection, query: object, *, alias: str = "", params: object = None
-) -> DuckDBPyRelation | None:
+) -> DuckDBPyRelation:
     return sql(self, query, alias, params)
 
 
@@ -4499,7 +4503,7 @@ def module_sql(
     alias: str = "",
     params: object = None,
     connection: _duckdb.DuckDBPyConnection | None = None,
-) -> DuckDBPyRelation | None:
+) -> DuckDBPyRelation:
     return sql(_connection(connection), query, alias, params)
 
 
@@ -4668,7 +4672,7 @@ def module_order(
 @_frame_first
 def module_query_df(
     df: object, virtual_table_name: str, sql_query: str, *, connection: _duckdb.DuckDBPyConnection | None = None
-) -> DuckDBPyRelation | None:
+) -> DuckDBPyRelation:
     """Run the given SQL query in sql_query on the view named virtual_table_name that refers to the relation object."""
     return from_df(_connection(connection), df).query(virtual_table_name, sql_query)
 

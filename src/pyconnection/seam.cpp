@@ -1024,6 +1024,20 @@ static std::shared_ptr<SourceHandle> RegisterValues(DuckDBPyConnection &self, co
 	return RegisterTable(context, std::move(table));
 }
 
+//! The empty result of a statement that returns nothing, which the engine gives as no rows under one BOOLEAN column
+//! named Success, registered for a query that has no result of its own; it runs no statement
+static std::shared_ptr<SourceHandle> RegisterNoResult(DuckDBPyConnection &self) {
+	auto session = OpenSession(self);
+	auto &context = session.Context();
+	if (context.IsConnected()) {
+		throw InvalidInputException("materialize() is not available while CONNECT-ed; DISCONNECT first");
+	}
+	auto collection = make_shared_ptr<ColumnDataCollection>(Allocator::DefaultAllocator(),
+	                                                        vector<LogicalType> {LogicalType::BOOLEAN});
+	auto table = make_uniq<ColumnDataRef>(std::move(collection), vector<Identifier> {Identifier("Success")});
+	return RegisterTable(context, std::move(table));
+}
+
 static std::shared_ptr<SourceHandle> RegisterCollection(DuckDBPyConnection &self, DuckDBPyResult &result) {
 	// The session owns the context across the take, which is the longest call of the seam
 	auto session = OpenSession(self);
@@ -1530,6 +1544,8 @@ void DuckDBPySeam::InitializeConnectionMethods(nb::class_<DuckDBPyConnection> &m
 	      nb::arg("obj"), nb::arg("name").none() = nb::none());
 	m.def("_register_collection", &RegisterCollection, "Register the rows of a retained result as a source",
 	      nb::arg("result"));
+	m.def("_register_no_result", &RegisterNoResult,
+	      "Register the empty result of a statement that returns nothing, without running a statement");
 	m.def("_register_values", &RegisterValues, "Register rows of Python values, converted once, as a source",
 	      nb::arg("rows"));
 	m.def("_register_map", &RegisterMap, "Register a map of a Python function over the rows of a query",
