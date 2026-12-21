@@ -283,7 +283,7 @@ class TestTheLastStatement:
         ):
             con.executemany("PIVOT p ON k USING sum(v)", [[1]])
 
-    @pytest.mark.parametrize("run", WITH_PARAMETERS)
+    @pytest.mark.parametrize("run", [run for run in WITH_PARAMETERS if run.id != "sql"])
     def test_a_query_without_statements_or_parameters_returns_nothing(self, con, run):
         assert run(con, "", []) is None
 
@@ -297,10 +297,34 @@ class TestTheLastStatement:
         assert con.rowcount == -1
         assert con.fetchall() == []
 
-    def test_sql_of_a_statement_that_expands_to_nothing_returns_no_relation(self, con, tmp_path):
+    def test_sql_of_a_statement_that_expands_to_nothing_returns_an_empty_relation(self, con, tmp_path):
         empty = (tmp_path / "empty").as_posix()
         con.execute(f"EXPORT DATABASE '{empty}'")
-        assert con.sql(f"IMPORT DATABASE '{empty}'") is None
+        rel = con.sql(f"IMPORT DATABASE '{empty}'")
+        assert (rel.columns, rel.types, rel.fetchall()) == (["Success"], ["BOOLEAN"], [])
+
+    @pytest.mark.parametrize("name", ["sql", "query", "from_query"])
+    @pytest.mark.parametrize("query", ["", ";;", "/* nothing */"])
+    def test_sql_without_a_statement_returns_an_empty_relation(self, con, name, query):
+        returned_nothing = con.sql("SET threads = 1")
+        for rel in (getattr(con, name)(query), getattr(duckdb, name)(query, connection=con)):
+            assert (rel.columns, rel.types) == (returned_nothing.columns, returned_nothing.types)
+            assert rel.fetchall() == []
+            assert rel.filter("Success").fetchall() == []
+        assert getattr(con, name)(query, alias="named").alias == "named"
+        assert getattr(con, name)(query, params=[]).fetchall() == []
+
+    def test_sql_without_a_statement_runs_nothing(self, con):
+        con.execute("SELECT * FROM range(3)")
+        assert con.fetchone() == (0,)
+        assert con.sql("").columns == ["Success"]
+        assert con.fetchall() == [(1,), (2,)]
+        con.execute("BEGIN TRANSACTION")
+        with pytest.raises(duckdb.CatalogException):
+            con.execute("SELECT * FROM nope")
+        rel = con.sql("")
+        con.execute("ROLLBACK")
+        assert rel.fetchall() == []
 
     @pytest.mark.parametrize(
         "run",

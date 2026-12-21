@@ -436,7 +436,7 @@ def sql(
     query: Any,  # noqa: ANN401
     alias: str,
     params: object,
-) -> DuckDBPyRelation | None:
+) -> DuckDBPyRelation:
     """The relation `sql()` makes of a template string: its values bound as parameters, its tables read as tables."""
     compiled = _compiled(query, params)
     with _noted(compiled):

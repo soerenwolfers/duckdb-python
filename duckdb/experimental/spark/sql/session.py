@@ -412,7 +412,7 @@ class SparkSession:  # noqa: D101
             raise NotImplementedError
         relation = self.conn.sql(sqlQuery)
         # Spark gives a statement without a result a DataFrame without columns, not the engine's count or flag.
-        if relation is not None and _returned_no_result(relation):
+        if _returned_no_result(relation):
             relation = None
         return DataFrame(relation, self)
 
